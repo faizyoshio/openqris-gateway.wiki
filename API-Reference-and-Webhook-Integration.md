@@ -1,39 +1,38 @@
-# 🔌 Referensi API & Integrasi Webhook ke Website Pribadi
-*(API Reference & Personal Website Webhook Integration)*
+# 🔌 API Reference & Webhook Integration
 
-Halaman ini mendokumentasikan seluruh endpoint REST API yang disediakan oleh **OpenQRIS Gateway** beserta contoh kode integrasi lengkap untuk berbagai bahasa pemrograman (**Node.js/Express**, **Next.js App Router**, **PHP/Laravel**, dan **Python/FastAPI**).
+This document outlines the RESTful API endpoints exposed by **OpenQRIS Gateway**, payload contracts, and verification examples across multiple backend environments (**Node.js/Express**, **PHP/Laravel**, and **Python/FastAPI**).
 
 ---
 
-## 1. Daftar Endpoint API
+## 1. Endpoint Summary
 
-| Method | Endpoint | Autentikasi | Fungsi Utama |
+| Method | Endpoint | Authentication | Function |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/invoices` | Header `X-API-Key` | Membuat tagihan baru & mengonversi QRIS Statis menjadi QRIS Dinamis (+ kode unik). |
-| `GET` | `/api/v1/invoices/detail?id=INV-XXX` | Publik | Mengambil status dan gambar QRIS dari suatu invoice untuk halaman checkout. |
-| `POST` | `/api/v1/mutation/gopay-notification` | Header `X-Mutation-Token` | Menerima laporan push notifikasi dana masuk dari HP Android (GoPay Merchant / Dana Bisnis). |
-| `GET` | `/api/events` | Publik (SSE) | Aliran *Server-Sent Events* untuk memperbarui layar checkout secara *real-time* saat pembayaran lunas. |
-| `GET` | `/api/gateway/info` | Publik | Mengambil informasi profil merchant dan daftar TLV (tanpa mengekspos kunci rahasia). |
+| `POST` | `/api/v1/invoices` | Header `X-API-Key` | Generates a dynamic QRIS invoice with unique nominal allocation. |
+| `GET` | `/api/v1/invoices/detail?id=INV-XXX` | Public | Retrieves invoice status and base64 QR image for client checkout rendering. |
+| `POST` | `/api/v1/mutation/gopay-notification` | Header `X-Mutation-Token` | Receives incoming payment push notifications from Android forwarders. |
+| `GET` | `/api/events` | Public (SSE) | Server-Sent Events stream for instant client-side checkout transition to PAID. |
+| `GET` | `/api/gateway/info` | Public | Returns sanitized gateway metadata and EMVCo TLV breakdown. |
 
 ---
 
-## 2. Detail Endpoint: Membuat Tagihan (`POST /api/v1/invoices`)
+## 2. Endpoint: Create Invoice (`POST /api/v1/invoices`)
 
 ### Request Headers
 ```http
 Content-Type: application/json
-X-API-Key: <GATEWAY_API_KEY dari file .env Anda>
+X-API-Key: <GATEWAY_API_KEY>
 ```
 
 ### Request Body
 ```json
 {
   "external_order_id": "ORD-2026-8891",
-  "customer_name": "Andi Wijaya",
-  "item_name": "Paket Berlangganan Cloud 1 Tahun",
+  "customer_name": "John Doe",
+  "item_name": "Annual Pro Cloud Subscription",
   "amount": 150000,
   "useUniqueCode": true,
-  "webhook_url": "https://website-anda.com/api/webhook/qris"
+  "webhook_url": "https://your-domain.com/api/webhook/qris"
 }
 ```
 
@@ -44,15 +43,15 @@ X-API-Key: <GATEWAY_API_KEY dari file .env Anda>
   "invoice": {
     "id": "INV-MVNVFURH",
     "externalOrderId": "ORD-2026-8891",
-    "customerName": "Andi Wijaya",
-    "itemName": "Paket Berlangganan Cloud 1 Tahun",
+    "customerName": "John Doe",
+    "itemName": "Annual Pro Cloud Subscription",
     "baseAmount": 150000,
-    "uniqueCode": 1,
-    "totalAmount": 150001,
+    "uniqueCode": 101,
+    "totalAmount": 150101,
     "status": "PENDING",
     "checkoutUrl": "http://localhost:3456/checkout.html?id=INV-MVNVFURH",
-    "dynamicPayload": "00020101021226610014COM.GO-JEK.WWW...54061500015802ID...6304ABCD",
-    "crc16": "ABCD",
+    "dynamicPayload": "000201010212...54061501015802ID...6304E73C",
+    "crc16": "E73C",
     "qrImageDataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...",
     "createdAt": "2026-10-25T13:30:00.000Z",
     "expiresAt": "2026-10-25T13:45:00.000Z",
@@ -63,15 +62,15 @@ X-API-Key: <GATEWAY_API_KEY dari file .env Anda>
 
 ---
 
-## 3. Skema Payload Webhook (`payment.succeeded`)
+## 3. Webhook Contract (`payment.succeeded`)
 
-Begitu pembayaran pelanggan cocok dengan nominal unik tagihan yang sedang `PENDING`, **OpenQRIS Gateway** otomatis menembak `webhook_url` website pribadi Anda menggunakan metode `POST`:
+When an incoming payment notification matches an outstanding `PENDING` invoice nominal, OpenQRIS Gateway dispatches a signed HTTP POST request to the configured `webhook_url`.
 
-### Webhook Headers yang Dikirim Gateway
+### Headers Dispatched by Gateway
 ```http
 Content-Type: application/json
 X-QRIS-Event: payment.succeeded
-X-QRIS-Signature: 8f4e2a9c1b7d... (64-char hex HMAC-SHA256 signature)
+X-QRIS-Signature: 8f4e2a9c1b7d... (64-character lowercase hex HMAC-SHA256 signature)
 ```
 
 ### Webhook JSON Body
@@ -80,11 +79,11 @@ X-QRIS-Signature: 8f4e2a9c1b7d... (64-char hex HMAC-SHA256 signature)
   "event": "payment.succeeded",
   "invoice_id": "INV-MVNVFURH",
   "external_order_id": "ORD-2026-8891",
-  "customer_name": "Andi Wijaya",
-  "item_name": "Paket Berlangganan Cloud 1 Tahun",
+  "customer_name": "John Doe",
+  "item_name": "Annual Pro Cloud Subscription",
   "base_amount": 150000,
-  "unique_code": 1,
-  "total_paid": 150001,
+  "unique_code": 101,
+  "total_paid": 150101,
   "nmid": "ID1020000000000",
   "paid_at": "2026-10-25T13:32:10.000Z"
 }
@@ -92,9 +91,9 @@ X-QRIS-Signature: 8f4e2a9c1b7d... (64-char hex HMAC-SHA256 signature)
 
 ---
 
-## 4. Contoh Kode Penerima Webhook di Website Pribadi
+## 4. Backend Webhook Verification Snippets
 
-### A. Node.js / Express
+### A. Node.js (Express)
 ```javascript
 import express from "express";
 import crypto from "node:crypto";
@@ -116,15 +115,15 @@ app.post("/api/webhook/qris", express.raw({ type: "application/json" }), (req, r
 
   const event = JSON.parse(req.body.toString("utf-8"));
   if (event.event === "payment.succeeded") {
-    console.log(`Order ${event.external_order_id} LUNAS sebesar Rp ${event.total_paid}`);
-    // Update status order di database Anda menjadi PAID
+    console.log(`Order ${event.external_order_id} PAID: Rp ${event.total_paid}`);
+    // Fulfill order in your database
   }
 
   res.status(200).json({ verified: true });
 });
 ```
 
-### B. PHP / Laravel (Controller / Webhook Route)
+### B. PHP / Laravel
 ```php
 <?php
 
@@ -148,7 +147,7 @@ class QrisWebhookController extends Controller
 
         $data = json_decode($rawPayload, true);
         if (($data['event'] ?? '') === 'payment.succeeded') {
-            // Update pesanan di database Laravel Anda:
+            // Update order status in database
             // Order::where('order_id', $data['external_order_id'])->update(['status' => 'paid']);
         }
 
@@ -186,3 +185,13 @@ async def qris_webhook(request: Request):
 
     return {"verified": True}
 ```
+
+---
+
+<details>
+<summary><b>🇮🇩 Ringkasan Bahasa Indonesia (Opsional)</b></summary>
+
+### Integrasi Singkat
+Backend website Anda dapat membuat tagihan baru melalui `POST /api/v1/invoices` dengan header `X-API-Key`. Ketika pembayaran sukses, OpenQRIS Gateway akan mengirimkan HTTP POST ke `webhook_url` Anda dengan header `X-QRIS-Signature`. Pastikan untuk selalu memverifikasi tanda tangan HMAC-SHA256 tersebut menggunakan perbandingan waktu konstan (*timing-safe comparison*).
+
+</details>

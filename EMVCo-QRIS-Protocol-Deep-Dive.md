@@ -1,77 +1,76 @@
-# 🔬 Bedah Protokol EMVCo QRIS & Algoritma CRC-16/CCITT-FALSE
-*(EMVCo QRIS Protocol Deep-Dive & CRC-16/CCITT-FALSE Specification)*
+# 🔬 EMVCo QRIS Protocol Deep-Dive & CRC-16 Engine
 
-Halaman ini menjelaskan secara mendalam bagaimana **OpenQRIS Gateway** mengubah gambar QRIS Statis menjadi QRIS Dinamis yang sah dan diterima oleh seluruh aplikasi *mobile banking* serta *e-wallet* di Indonesia (BCA Mobile, Livin' by Mandiri, BRImo, BNI Mobile, GoPay, OVO, Dana, ShopeePay).
+This document provides a technical breakdown of how **OpenQRIS Gateway** converts static merchant QR codes into dynamic, nominal-locked QR payloads accepted by all Indonesian mobile banking applications and e-wallets (BCA Mobile, Livin' by Mandiri, BRImo, BNI Mobile, GoPay, OVO, DANA, ShopeePay).
 
 ---
 
-## 1. Anatomi Data EMVCo TLV (*Tag-Length-Value*)
+## 1. EMVCo TLV (Tag-Length-Value) Anatomy
 
-Standar **QRIS (*Quick Response Code Indonesian Standard*)** yang ditetapkan oleh Bank Indonesia dan ASPI mengadopsi spesifikasi internasional **EMVCo Merchant-Presented QR Code**.
+The **QRIS (Quick Response Code Indonesian Standard)** framework defined by Bank Indonesia and ASPI adheres to the **EMVCo Merchant-Presented Mode (MPM)** specification.
 
-Setiap objek data di dalam string QRIS dikodekan dalam struktur **3 bagian berurutan (TLV)**:
-1. **Tag (`2 digit angka`)**: Identifikasi jenis data (contoh: `54` = Nominal Transaksi, `59` = Nama Merchant).
-2. **Length (`2 digit angka desimal`)**: Jumlah karakter pada bagian *Value* (`01` hingga `99`).
-3. **Value (`panjang sesuai Length`)**: Isi data sebenarnya (bisa berupa teks, angka, atau *Sub-TLV* bersarang).
+Payload entries are structured strictly into sequential Tag-Length-Value tuples:
+1. **Tag (`2 numeric digits`)**: Identifies the data element (e.g., `54` = Transaction Amount, `59` = Merchant Name).
+2. **Length (`2 decimal digits`)**: Byte/character count of the value field (`01` through `99`).
+3. **Value (`length-defined data`)**: The raw payload content, which may contain sub-TLV structures.
 
-### Contoh Pembacaan TLV
+### TLV Parsing Example
 ```text
 59 16 CONTOH TOKO DEMO
-│  │  └── Value  : "CONTOH TOKO DEMO" (16 karakter)
+│  │  └── Value  : "CONTOH TOKO DEMO" (16 characters)
 │  └───── Length : 16
 └──────── Tag    : 59 (Merchant Name)
 ```
 
 ---
 
-## 2. Tabel Lengkap Struktur Tag QRIS Indonesia
+## 2. Indonesian QRIS TLV Field Layout
 
-| Tag | Nama Field (EMVCo) | Wajib? | Penjelasan Teknis |
+| Tag | Field Name (EMVCo) | Requirement | Technical Description |
 | :--- | :--- | :--- | :--- |
-| **`00`** | Payload Format Indicator | Wajib | Selalu bernilai `01` (`000201`), menandakan versi spesifikasi EMVCo v1. |
-| **`01`** | Point of Initiation Method | Wajib | `11` = **QRIS Statis** (dipakai berulang kali, pembeli ketik nominal manual).<br/>`12` = **QRIS Dinamis** (nominal dikunci untuk satu transaksi). |
-| **`26`–`45`** | Merchant Account Information | Wajib | Berisi Sub-TLV milik PJSP/Acquirer (contoh: `00` = Domain `COM.GO-JEK.WWW`, `01` = Nomor MPAN 18 digit, `02` = MID, `03` = Kriteria `UMI`/`UKE`/`UME`/`UBE`). |
-| **`51`** | Domestic Central Repository | Wajib | Berisi Sub-TLV repositori nasional QRIS (`00` = `ID.CO.QRIS.WWW`, `02` = **NMID** 15 karakter, `03` = Kriteria Usaha). |
-| **`52`** | Merchant Category Code (MCC) | Wajib | Kode kategori bisnis 4 digit standar ISO 18245 (contoh: `5411` = Grocery, `5812` = Restoran, `8299` = Jasa Pendidikan). |
-| **`53`** | Transaction Currency | Wajib | Kode mata uang numerik ISO 4217. Untuk Rupiah (IDR) selalu bernilai `360` (`5303360`). |
-| **`54`** | **Transaction Amount** | Kondisional | **Disuntikkan pada QRIS Dinamis.** Berisi nominal tagihan tanpa titik/koma desimal untuk Rupiah bulat (contoh: Rp 50.123 $\rightarrow$ `540550123`). |
-| **`55`** | Tip / Convenience Indicator | Opsional | Indikator biaya tambahan/tip (`01` = Pembeli input tip, `02` = Biaya tetap dalam Tag `56`, `03` = Biaya persentase dalam Tag `57`). |
-| **`58`** | Country Code | Wajib | Kode negara ISO 3166-1 alpha-2. Untuk Indonesia selalu `ID` (`5802ID`). |
-| **`59`** | Merchant Name | Wajib | Nama toko/merchant yang tampil di layar HP pembeli saat melakukan scan. |
-| **`60`** | Merchant City | Wajib | Kota lokasi merchant terdaftar. |
-| **`61`** | Postal Code | Opsional | Kode pos 5 digit lokasi merchant. |
-| **`62`** | Additional Data Field | Opsional | Berisi Sub-TLV tambahan seperti `07` (Terminal ID / Kasir, misal `A01`). |
-| **`63`** | **CRC (Cyclic Redundancy Check)** | Wajib | Selalu berada paling akhir (`6304` + 4 digit Hex uppercase hasil perhitungan `CRC-16/CCITT-FALSE`). |
+| **`00`** | Payload Format Indicator | Mandatory | Constant `01` (`000201`), defining EMVCo Version 1.0. |
+| **`01`** | Point of Initiation Method | Mandatory | `11` = **Static QRIS** (Reusable, customer inputs amount manually).<br/>`12` = **Dynamic QRIS** (Locked for a single transaction). |
+| **`26`–`45`** | Merchant Account Information | Mandatory | Nested Sub-TLVs belonging to the acquirer (e.g., `00` = Domain `COM.GO-JEK.WWW`, `01` = MPAN 18-digit number, `02` = Merchant ID, `03` = Merchant Criteria `UMI`/`UKE`/`UME`/`UBE`). |
+| **`51`** | Domestic Central Repository | Mandatory | Nested Sub-TLVs for national routing (`00` = `ID.CO.QRIS.WWW`, `02` = National Merchant ID / **NMID** 15 chars). |
+| **`52`** | Merchant Category Code (MCC) | Mandatory | 4-digit ISO 18245 commercial category code. |
+| **`53`** | Transaction Currency | Mandatory | Numeric ISO 4217 code. For Indonesian Rupiah (IDR), fixed at `360` (`5303360`). |
+| **`54`** | **Transaction Amount** | Conditional | **Injected during dynamic conversion.** Formatted as integer currency value without decimals (e.g., Rp 50.123 $\rightarrow$ `540550123`). |
+| **`55`** | Tip / Convenience Indicator | Optional | Service fee indicators (`01` = Customer input, `02` = Flat fee in Tag `56`, `03` = Percentage fee in Tag `57`). |
+| **`58`** | Country Code | Mandatory | ISO 3166-1 alpha-2 country code (`5802ID`). |
+| **`59`** | Merchant Name | Mandatory | Legal/trading name displayed in banking apps during scanning. |
+| **`60`** | Merchant City | Mandatory | Registered city jurisdiction of the merchant. |
+| **`61`** | Postal Code | Optional | 5-digit merchant location postal code. |
+| **`62`** | Additional Data Field | Optional | Nested Sub-TLVs including `07` (Terminal ID / Cashier tag, e.g., `A01`). |
+| **`63`** | **Checksum (CRC)** | Mandatory | Trailing integrity checksum (`6304` + 4 uppercase hexadecimal digits calculated via `CRC-16/CCITT-FALSE`). |
 
 ---
 
-## 3. Langkah-Langkah Transformasi Statis ke Dinamis
+## 3. Transformation Mechanics (Static to Dynamic)
 
-Ketika `generateDynamicQris(staticQris, amount)` dipanggil di `src/qrisEngine.mjs`, mesin melakukan **5 tahapan deterministik**:
+When `generateDynamicQris(staticQris, amount)` executes in `src/qrisEngine.mjs`, the transformation pipeline performs 5 deterministic steps:
 
-1. **Strip Checksum Lama**: Menghapus 4 karakter heksadesimal terakhir setelah `6304`.
-2. **Switch Point of Initiation**: Mengubah `000201010211` menjadi `000201010212`.
-3. **Split pada Anchor `5802ID`**: Memisahkan string tepat sebelum kode negara `5802ID`.
-4. **Injeksi Tag 54**:
-   - Mengubah nominal menjadi string bilangan bulat (`amountStr = "25001"`).
-   - Menghitung panjang digit (`amountLen = "05"`).
-   - Membentuk `Tag 54` $\rightarrow$ `540525001` dan menyisipkannya tepat sebelum `5802ID`.
-5. **Kalkulasi Ulang CRC-16/CCITT-FALSE**: Menghitung checksum dari karakter pertama (`000201...`) hingga karakter `6304` (termasuk teks `6304` itu sendiri).
+1. **Strip Existing Checksum**: Removes the trailing 4 hexadecimal digits following `6304`.
+2. **Switch Initiation Method**: Replaces prefix `000201010211` with `000201010212`.
+3. **Partition on Anchor `5802ID`**: Splits the string before the mandatory country code tag `5802ID`.
+4. **Synthesize Tag 54**:
+   - Converts the rounded amount to string (`amountStr = "50101"`).
+   - Generates 2-digit zero-padded length (`amountLen = "05"`).
+   - Injects `540550101` immediately prior to `5802ID`.
+5. **CRC-16/CCITT-FALSE Recomputation**: Recalculates the polynomial hash from byte index 0 up to and including the characters `6304`.
 
 ---
 
-## 4. Spesifikasi Matematika CRC-16/CCITT-FALSE
+## 4. CRC-16/CCITT-FALSE Mathematical Specification
 
-Jika 1 karakter saja di dalam string QRIS berubah tanpa memperbarui 4 karakter terakhir setelah `6304`, semua aplikasi pembayaran akan langsung menolak kode QR tersebut.
+If a single character is modified without updating the 4 trailing characters after `6304`, the banking client rejects the QR code with an *"Invalid QR Code"* error.
 
-Parameter resmi yang digunakan EMVCo adalah **CRC-16/CCITT-FALSE**:
-- **Width**: 16 bit
+The EMVCo specification mandates **CRC-16/CCITT-FALSE**:
+- **Width**: 16 bits
 - **Polynomial**: $x^{16} + x^{12} + x^5 + 1$ (`0x1021`)
 - **Initial Value**: `0xFFFF`
 - **Reflect Input / Output**: `false` / `false`
 - **Final XOR Value**: `0x0000`
 
-### Implementasi Referensi (JavaScript)
+### Reference Implementation (JavaScript)
 ```javascript
 export function calculateCRC16(str) {
   let crc = 0xffff;
@@ -88,3 +87,13 @@ export function calculateCRC16(str) {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 ```
+
+---
+
+<details>
+<summary><b>🇮🇩 Ringkasan Bahasa Indonesia (Opsional)</b></summary>
+
+### Catatan Teknis
+QRIS disusun berdasarkan standar EMVCo TLV (*Tag-Length-Value*). Proses pembuatan QRIS Dinamis dilakukan dengan mengubah Tag `01` dari `11` (Statis) menjadi `12` (Dinamis), menyisipkan Tag `54` (Nominal Transaksi), dan menghitung ulang nilai checksum Tag `63` menggunakan algoritma polinomial CRC-16/CCITT-FALSE (`0x1021`) bernilai awal `0xFFFF`.
+
+</details>

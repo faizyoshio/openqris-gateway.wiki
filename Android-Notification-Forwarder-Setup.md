@@ -1,25 +1,24 @@
-# 📱 Panduan Setup Android Notification Forwarder (GoPay Merchant / Dana Bisnis)
-*(Step-by-Step Android Notification Forwarder & MacroDroid Setup Guide)*
+# 📱 Android Notification Forwarder Setup Guide
 
-Agar **OpenQRIS Gateway** dapat mendeteksi uang masuk secara *real-time* (< 2 detik) tanpa perlu mengecek mutasi secara manual, Anda cukup memasang aplikasi penerus notifikasi (*Notification Forwarder*) pada HP Android tempat aplikasi merchant Anda (**GoPay Merchant**, **Dana Bisnis**, **OrderKuota**, atau **Livin' Merchant**) terpasang.
-
----
-
-## 1. Cara Kerja Rekonsiliasi Berbasis Notifikasi
-
-1. Pelanggan melakukan scan QRIS Dinamis dan membayar (misalnya **Rp 50.001**).
-2. Aplikasi **GoPay Merchant** di HP Android Anda memunculkan *push notification* di bilah status Android:
-   > *"Pembayaran sebesar Rp 50.001 telah diterima melalui QRIS"*
-3. Aplikasi **MacroDroid** atau **Notification Forwarder** membaca teks notifikasi tersebut secara instan dan mengirimkannya via `HTTP POST` ke server **OpenQRIS Gateway** Anda.
-4. Server mengekstrak angka `50001`, mencocokkannya dengan tagihan `PENDING` yang bernilai `Rp 50.001`, mengubah statusnya menjadi `PAID`, dan mengirim *Webhook* ke website pribadi Anda.
+To achieve instant payment settlement (< 2 seconds) without direct banking API agreements, **OpenQRIS Gateway** uses an Android notification listener. Whenever your merchant app (**GoPay Merchant / GoBiz**, **DANA Bisnis**, **OrderKuota**, or **Livin' Merchant**) receives payment, an Android automation utility forwards the notification payload directly to your gateway.
 
 ---
 
-## 2. Daftar Nama Paket (*Package Name*) Aplikasi Merchant Populer
+## 1. Reconciliation Architecture
 
-Saat mengatur filter aplikasi di MacroDroid / Notification Forwarder, pilih salah satu aplikasi merchant yang Anda gunakan:
+1. The customer scans your dynamic QRIS and confirms payment (e.g., **Rp 50.101**).
+2. The acquirer's mobile app receives a push notification on your dedicated Android device:
+   > *"Pembayaran sebesar Rp 50.101 telah diterima melalui QRIS"*
+3. **MacroDroid** (or *Notification Forwarder*) captures the incoming system notification and issues an authenticated `HTTP POST` request to your gateway.
+4. OpenQRIS Gateway extracts the integer digits (`50101`), reconciles the matching `PENDING` invoice, marks it as `PAID`, broadcasts an SSE trigger to the customer's browser, and dispatches a signed webhook to your store.
 
-| Aplikasi Merchant | Android Package Name | Contoh Format Teks Notifikasi |
+---
+
+## 2. Acquirer Android Package Names
+
+Reference list of common Indonesian merchant application package identifiers:
+
+| Merchant Application | Android Package Name | Expected Notification Format Example |
 | :--- | :--- | :--- |
 | **GoPay Merchant (GoBiz)** | `com.gojek.resto` / `com.gojek.partner` | `"Pembayaran sebesar Rp 15.001 telah diterima melalui QRIS"` |
 | **DANA Bisnis** | `id.dana` | `"Kamu berhasil menerima Rp15.001 dari..."` |
@@ -29,28 +28,38 @@ Saat mengatur filter aplikasi di MacroDroid / Notification Forwarder, pilih sala
 
 ---
 
-## 3. Tutorial Konfigurasi Menggunakan MacroDroid (Paling Stabil & Gratis)
+## 3. Configuration with MacroDroid (Recommended & Free)
 
-1. Unduh aplikasi **MacroDroid** dari Google Play Store di HP Android Anda.
-2. Buka MacroDroid dan klik **Add Macro (Tambah Makro)**.
-3. **Bagian Triggers (Pemicu):**
-   - Pilih **Device Events** $\rightarrow$ **Notification** $\rightarrow$ **Notification Received**.
-   - Pilih **Select Application(s)** $\rightarrow$ Centang **GoPay Merchant** (atau aplikasi merchant Anda).
-   - Pada bagian *Text Content*, pilih **Contains** dan ketik `Rp` (agar hanya notifikasi uang masuk yang diteruskan).
-4. **Bagian Actions (Tindakan):**
-   - Pilih **Web Interactions** $\rightarrow$ **HTTP Request**.
+1. Install **MacroDroid** from Google Play Store on the device running your merchant app.
+2. Open MacroDroid and tap **Add Macro**.
+3. **Trigger Configuration:**
+   - Tap **Triggers (+)** $\rightarrow$ **Device Events** $\rightarrow$ **Notification** $\rightarrow$ **Notification Received**.
+   - Select **Select Application(s)** $\rightarrow$ Check **GoPay Merchant** (or your chosen merchant app).
+   - In *Text Content*, select **Contains** and input `Rp` (ensures non-payment alerts are filtered out).
+4. **Action Configuration:**
+   - Tap **Actions (+)** $\rightarrow$ **Web Interactions** $\rightarrow$ **HTTP Request**.
    - **Request Method**: `POST`
-   - **URL**: `https://domain-gateway-anda.com/api/v1/mutation/gopay-notification` *(atau IP lokal komputer Anda saat testing, misal `http://192.168.1.10:3456/api/v1/mutation/gopay-notification`)*.
+   - **URL**: `https://your-gateway-domain.com/api/v1/mutation/gopay-notification` *(or your local tunnel/LAN IP during testing)*.
    - **Content Type**: `application/json`
-   - **Header Params**: Tambahkan header:
-     - Header Name: `X-Mutation-Token`
-     - Header Value: `<Isi sesuai nilai MUTATION_WEBHOOK_TOKEN di file .env Anda>`
-   - **Content Body (Text)**:
+   - **Header Parameters**:
+     - Key: `X-Mutation-Token`
+     - Value: `<Your MUTATION_WEBHOOK_TOKEN from .env>`
+   - **Request Body (Text)**:
      ```json
      {
        "notification_text": "{not_title} {not_body}"
      }
      ```
-5. Simpan Makro dan beri nama **"OpenQRIS GoPay Forwarder"**.
-6. **Penting (Agar Tidak Tertutup Sistem Android):**
-   - Matikan *Battery Optimization* (*Penghemat Baterai*) untuk aplikasi **GoPay Merchant** dan **MacroDroid** di Pengaturan HP Anda agar notifikasi selalu masuk detik itu juga walaupun layar HP sedang mati.
+5. Name the macro **"OpenQRIS Forwarder"** and save it.
+6. **Critical OS Setting (Battery Optimization):**
+   - Disable **Battery Optimization** for both **MacroDroid** and your **Merchant App** in Android Settings to ensure continuous background execution while the screen is off.
+
+---
+
+<details>
+<summary><b>🇮🇩 Ringkasan Bahasa Indonesia (Opsional)</b></summary>
+
+### Panduan Singkat
+Aplikasi MacroDroid di HP Android membaca notifikasi masuk dari GoPay Merchant atau DANA Bisnis, lalu mengirimkan isi teks notifikasi tersebut ke endpoint `POST /api/v1/mutation/gopay-notification` dengan menyertakan header `X-Mutation-Token`. Gateway akan otomatis mengekstrak nominal dan mengubah status tagihan menjadi LUNAS.
+
+</details>

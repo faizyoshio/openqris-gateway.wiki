@@ -1,10 +1,10 @@
 ### ⚡ OpenQRIS Wiki
 
-* **[[Home|🏠 Beranda / Overview]]**
-* **[[EMVCo-QRIS-Protocol-Deep-Dive|🔬 Bedah Protokol EMVCo & CRC-16]]**
-* **[[API-Reference-and-Webhook-Integration|🔌 Referensi API & Integrasi Webhook]]**
-* **[[Android-Notification-Forwarder-Setup|📱 Setup Android Forwarder (GoPay/Dana)]]**
-* **[[Security-and-Production-Deployment|🛡️ Keamanan & Deployment Produksi]]**
+* **[[Home|🏠 Overview & Architecture]]**
+* **[[EMVCo-QRIS-Protocol-Deep-Dive|🔬 EMVCo Protocol Deep-Dive]]**
+* **[[API-Reference-and-Webhook-Integration|🔌 API Reference & Webhooks]]**
+* **[[Android-Notification-Forwarder-Setup|📱 Android Forwarder Setup]]**
+* **[[Security-and-Production-Deployment|🛡️ Security & Deployment]]**
 
 ---
 **Repository:**

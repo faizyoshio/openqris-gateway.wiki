@@ -1,42 +1,52 @@
-# ⚡ OpenQRIS Gateway — Official Wiki
+# ⚡ OpenQRIS Gateway Documentation
 
-Selamat datang di pusat dokumentasi teknis **OpenQRIS Gateway** (*Welcome to the official technical wiki of OpenQRIS Gateway*).
+Welcome to the technical documentation wiki for **OpenQRIS Gateway**.
 
-**OpenQRIS Gateway** adalah mesin *Payment Gateway* QRIS mandiri (*self-hosted*) berbasis Node.js yang mengubah **QRIS Statis** (GoPay Merchant, Dana Bisnis, ShopeePay Merchant, OrderKuota, Qiospay, atau Bank) menjadi **QRIS Dinamis** sesuai spesifikasi **EMVCo TLV + CRC-16/CCITT-FALSE**, lengkap dengan pencocokan nominal unik otomatis (`+1` s/d `+499`), pembaruan status *real-time* via *Server-Sent Events (SSE)*, dan pengiriman *Webhook* berstandar keamanan `HMAC-SHA256`.
-
----
-
-## 📚 Daftar Isi Dokumentasi / Documentation Index
-
-1. **[[Home]]** — Ringkasan Eksekutif & Arsitektur Sistem (*Overview & System Architecture*)
-2. **[[EMVCo-QRIS-Protocol-Deep-Dive]]** — Bedah Struktur TLV EMVCo, Penyuntikan Tag 54 & Algoritma Polinomial CRC-16/CCITT-FALSE
-3. **[[API-Reference-and-Webhook-Integration]]** — Referensi Endpoint REST API, Skema JSON & Contoh Kode Integrasi (Node.js, PHP/Laravel, Python, Next.js)
-4. **[[Android-Notification-Forwarder-Setup]]** — Panduan Langkah demi Langkah Mengonfigurasi HP Android (GoPay Merchant / Dana Bisnis) via Notification Forwarder & MacroDroid
-5. **[[Security-and-Production-Deployment]]** — Praktik Terbaik Keamanan, Reverse Proxy (Cloudflare Tunnel / Nginx), PM2 & Hardening Produksi
+**OpenQRIS Gateway** is a production-grade, self-hosted payment gateway engine built on Node.js. It converts merchant **Static QRIS** (GoPay Merchant, DANA Bisnis, ShopeePay Merchant, OrderKuota, Qiospay, or bank acquirers) into fully programmatic **Dynamic QRIS** conforming to **EMVCo MPM TLV + CRC-16/CCITT-FALSE** standards. The system features collision-resistant unique nominal allocation (`+1` to `+499`), native Server-Sent Events (SSE) for zero-latency checkout updates, and hardened `HMAC-SHA256` webhook delivery.
 
 ---
 
-## 🏗️ Arsitektur Alur Pembayaran (End-to-End Payment Flow)
+## 📚 Technical Documentation Index
+
+1. **[[Home]]** — Architectural Overview & Gateway Comparison
+2. **[[EMVCo-QRIS-Protocol-Deep-Dive]]** — EMVCo TLV Anatomy, Tag 54 Injection & CRC-16 Polynomial Engine
+3. **[[API-Reference-and-Webhook-Integration]]** — REST Endpoints, JSON Schemas & Verification Snippets (Node.js, PHP/Laravel, Python)
+4. **[[Android-Notification-Forwarder-Setup]]** — MacroDroid & Notification Forwarder Integration Runbook
+5. **[[Security-and-Production-Deployment]]** — Hardening Checklist, PM2 Process Management & Cloudflare Tunneling
+
+---
+
+## 🏗️ System Architecture
 
 ```mermaid
 flowchart TD
-    A["Pelanggan Checkout di Website Pribadi"] -->|"1. POST /api/v1/invoices"| B["OpenQRIS Gateway Server"]
-    B -->|"2. Alokasi Kode Unik (+1 s/d +499)"| C["Engine EMVCo: Ubah 010211 -> 010212 + Tag 54 + Hitung Ulang CRC16"]
-    C -->|"3. Return QRIS PNG & Checkout URL"| D["Pelanggan Scan QRIS via M-Banking / E-Wallet"]
-    D -->|"4. Dana Masuk (Nominal Terkunci)"| E["Aplikasi Merchant di HP Android (GoPay Merchant / Dana Bisnis)"]
-    E -->|"5. Push Notification Ditangkap Forwarder"| F["POST /api/v1/mutation/gopay-notification"]
-    F -->|"6. Cocokkan Nominal Unik & Tandai PAID"| G["Broadcast SSE Real-Time ke Browser Pelanggan"]
-    F -->|"7. Kirim HTTP POST Webhook (HMAC-SHA256)"| H["Website Pribadi Memverifikasi Signature & Mengaktifkan Pesanan"]
+    A["Customer Checks Out on Personal Store"] -->|"1. POST /api/v1/invoices"| B["OpenQRIS Gateway Server"]
+    B -->|"2. Allocate Unique Code (+1 to +499)"| C["EMVCo Engine: 010211 -> 010212 + Inject Tag 54 + Recalculate CRC16"]
+    C -->|"3. Return Dynamic QR PNG & Checkout URL"| D["Customer Scans QRIS via Banking / E-Wallet"]
+    D -->|"4. Funds Received (Amount Locked)"| E["Merchant Android Device (GoPay Merchant / DANA Bisnis)"]
+    E -->|"5. Push Notification Captured by Forwarder"| F["POST /api/v1/mutation/gopay-notification"]
+    F -->|"6. Reconcile Unique Code & Mark PAID"| G["SSE Push Notification to Customer Browser"]
+    F -->|"7. Dispatch Signed Webhook (HMAC-SHA256)"| H["Merchant Backend Validates Signature & Activates Order"]
 ```
 
 ---
 
-## 🌟 Mengapa Menggunakan OpenQRIS Gateway? (Why OpenQRIS?)
+## ⚖️ Feature & Architecture Comparison
 
-| Fitur / Aspek | Payment Gateway Korporat (Aggregator) | QRIS Statis Manual | **OpenQRIS Gateway (Self-Hosted)** |
+| Capability | Aggregator Gateway (Midtrans, Xendit, etc.) | Traditional Static QRIS | **OpenQRIS Gateway (Self-Hosted)** |
 | :--- | :--- | :--- | :--- |
-| **Biaya Tambahan Gateway** | 0,7% + Biaya Penarikan (*Settlement Fee*) | Gratis | **Gratis (0% Biaya Gateway Tambahan)** |
-| **Input Nominal oleh Pembeli** | Otomatis Terkunci (Dinamis) | Harus Ketik Manual (Rawan Salah Nominal) | **Otomatis Terkunci (Dinamis - Tag 54)** |
-| **Verifikasi Pembayaran** | Otomatis via Webhook | Cek Screenshot Manual via WhatsApp | **Otomatis < 2 Detik via Webhook + SSE** |
-| **Syarat Pendaftaran** | Sering memerlukan dokumen PT/CV atau review panjang | Cukup akun QRIS UMKM (GoPay/Dana/Bank) | **Cukup akun QRIS UMKM yang sudah Anda miliki** |
-| **Kendali Data & Privasi** | Di server pihak ketiga | Manual | **100% di Server Anda Sendiri** |
+| **Additional Gateway Fees** | 0.7% MDR + Fixed Settlement Surcharge | Free | **0% Additional Gateway Surcharge** |
+| **Payer Amount Entry** | Programmatically Locked (Dynamic) | Manual Entry (Prone to Human Error) | **Programmatically Locked (`Tag 54`)** |
+| **Reconciliation Mechanism** | Commercial Bank Push Callback | Manual Screenshot Verification | **Automated (< 2s) via Push Notification Forwarder** |
+| **Registration Barriers** | Formal Corporate Legal Entity (PT/CV) often required | Standard Micro-Merchant (UMKM) | **Standard Micro-Merchant QRIS Account** |
+| **Data Privacy & Custody** | Stored on 3rd-Party Infrastructure | Manual Management | **100% Self-Hosted & Retained in Your Infrastructure** |
+
+---
+
+<details>
+<summary><b>🇮🇩 Ringkasan Bahasa Indonesia (Opsional)</b></summary>
+
+### Gambaran Umum
+OpenQRIS Gateway adalah solusi *Payment Gateway* mandiri berbasis open-source untuk mengubah QRIS Statis menjadi QRIS Dinamis berstandar EMVCo secara otomatis. Dilengkapi sistem pencocokan kode unik (`+1` s/d `+499`), notifikasi lunas instan ke browser pembeli via Server-Sent Events (SSE), dan pengiriman callback webhook berstandar keamanan HMAC-SHA256 ke backend website Anda.
+
+</details>

@@ -1,51 +1,60 @@
-# 🛡️ Panduan Keamanan & Deployment ke Server Produksi
-*(Security Hardening & Production Deployment Guide)*
+# 🛡️ Security Hardening & Production Deployment
 
-Halaman ini menjelaskan cara men-*deploy* **OpenQRIS Gateway** agar dapat diakses secara aman dari internet oleh website pribadi Anda dan HP Android Anda.
+This guide covers operational best practices for deploying **OpenQRIS Gateway** in internet-facing production environments.
 
 ---
 
-## 1. Checklist Keamanan Wajib (*Security Checklist*)
+## 1. Production Security Checklist
 
-1. **Jangan Pernah Meng-commit File `.env` ke Git**
-   - Pastikan `.env` selalu berada di dalam `.gitignore`.
-   - Gunakan string acak minimal 64 karakter untuk `MERCHANT_WEBHOOK_SECRET`, `GATEWAY_API_KEY`, dan `MUTATION_WEBHOOK_TOKEN`.
-   - Anda dapat men-generate kunci acak yang kuat menggunakan perintah terminal berikut:
+1. **Strict Zero-Commit Rule for `.env`**
+   - Ensure `.env` is never tracked in source control.
+   - Utilize high-entropy random secrets (minimum 64 hex characters) for `MERCHANT_WEBHOOK_SECRET`, `GATEWAY_API_KEY`, and `MUTATION_WEBHOOK_TOKEN`.
+   - Generate strong cryptographically secure random strings via:
      ```bash
      node -e "console.log('whsec_' + require('crypto').randomBytes(32).toString('hex'))"
      ```
-2. **Wajib Menggunakan HTTPS (TLS) di Lingkungan Produksi**
-   - Karena HP Android Anda mengirimkan `X-Mutation-Token` melalui jaringan internet ke server gateway, pastikan server gateway Anda menggunakan HTTPS (misalnya melalui **Cloudflare Tunnel**, **Nginx + Let's Encrypt**, atau **Caddy**).
-3. **Selalu Verifikasi Header `X-QRIS-Signature` di Website Pribadi**
-   - Jangan pernah melunasi pesanan di website pribadi Anda hanya berdasarkan isi body JSON tanpa memverifikasi kecocokan tanda tangan `HMAC-SHA256` menggunakan `crypto.timingSafeEqual` / `hash_equals`.
+2. **Mandatory HTTPS (TLS Encrypted Transport)**
+   - Because Android forwarders send `X-Mutation-Token` over the network, your gateway endpoint must be served behind an encrypted TLS boundary (e.g. Cloudflare Tunnel, Caddy, or Nginx with Let's Encrypt certificates).
+3. **Constant-Time Signature Equality Verification**
+   - Always verify the `X-QRIS-Signature` header in store callbacks using `crypto.timingSafeEqual` in Node.js or `hash_equals` in PHP to avoid timing side-channel attacks.
 
 ---
 
-## 2. Menjalankan Server di Latar Belakang dengan PM2
+## 2. Process Management with PM2
 
-Agar server **OpenQRIS Gateway** tetap menyala 24/7 dan otomatis hidup kembali (*auto-restart*) jika VPS mengalami *reboot*:
+To ensure OpenQRIS Gateway remains online 24/7 with automatic restart capabilities on unhandled exceptions or system reboots:
 
 ```bash
-# 1. Install PM2 secara global
+# 1. Install PM2 process supervisor globally
 npm install -g pm2
 
-# 2. Jalankan OpenQRIS Gateway menggunakan PM2
+# 2. Launch OpenQRIS Gateway
 pm2 start src/server.mjs --name "openqris-gateway"
 
-# 3. Simpan konfigurasi proses & aktifkan auto-start saat boot
+# 3. Persist process list and enable systemd boot initialization
 pm2 save
 pm2 startup
 ```
 
 ---
 
-## 3. Mengekspos Server Lokal ke Internet dengan Cloudflare Tunnel (Tanpa Sewa VPS)
+## 3. Zero-Cost Public Exposure with Cloudflare Tunnel
 
-Jika Anda ingin menjalankan **OpenQRIS Gateway** langsung dari komputer/homelab/mini-PC lokal tanpa perlu menyewa VPS berbayar atau memiliki IP Publik statis, gunakan **Cloudflare Tunnel (`cloudflared`)**:
+If hosting from an internal workstation, home lab, or local server without a dedicated public IPv4 address, use **Cloudflare Tunnel (`cloudflared`)** for secure ingress:
 
 ```bash
-# Jalankan tunnel ke port 3456
+# Launch temporary or persistent tunnel to local port 3456
 cloudflared tunnel --url http://localhost:3456
 ```
 
-Cloudflare akan memberikan URL HTTPS publik (atau Anda dapat menghubungkannya ke subdomain pribadi Anda seperti `https://pay.domainanda.com`). Masukkan URL tersebut ke pengaturan aplikasi MacroDroid di HP Android Anda!
+Cloudflare provides a secured public `https://*.trycloudflare.com` URL (or your custom apex domain, e.g., `https://pay.yourdomain.com`). Enter this URL in your Android forwarder application.
+
+---
+
+<details>
+<summary><b>🇮🇩 Ringkasan Bahasa Indonesia (Opsional)</b></summary>
+
+### Ringkasan Praktik Terbaik
+Pastikan file `.env` tidak pernah di-upload ke publik, selalu gunakan HTTPS untuk endpoint produksi, kelola proses dengan PM2 agar menyala 24 jam nonstop, dan gunakan Cloudflare Tunnel jika ingin mengekspos server lokal ke internet tanpa menyewa VPS.
+
+</details>
